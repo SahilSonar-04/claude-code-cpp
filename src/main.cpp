@@ -1,6 +1,9 @@
+#include <array>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 
 #include <cpr/cpr.h>
@@ -8,11 +11,51 @@
 
 using json = nlohmann::json;
 
+// Execute bash command and capture stdout + stderr
+std::string run_command(const std::string &command)
+{
+    std::array<char, 128> buffer;
+
+    std::string result;
+
+    // Redirect stderr to stdout
+    std::string full_command =
+        command + " 2>&1";
+
+    FILE *pipe = popen(full_command.c_str(), "r");
+
+    if (!pipe)
+    {
+        return "Error: Failed to execute command";
+    }
+
+    while (fgets(buffer.data(),
+                 buffer.size(),
+                 pipe) != nullptr)
+    {
+        result += buffer.data();
+    }
+
+    int return_code = pclose(pipe);
+
+    if (return_code != 0 && result.empty())
+    {
+        result =
+            "Command failed with code: " +
+            std::to_string(return_code);
+    }
+
+    return result;
+}
+
 int main(int argc, char *argv[])
 {
     if (argc < 3 || std::string(argv[1]) != "-p")
     {
-        std::cerr << "Expected first argument to be '-p'" << std::endl;
+        std::cerr
+            << "Expected first argument to be '-p'"
+            << std::endl;
+
         return 1;
     }
 
@@ -20,14 +63,22 @@ int main(int argc, char *argv[])
 
     if (prompt.empty())
     {
-        std::cerr << "Prompt must not be empty" << std::endl;
+        std::cerr
+            << "Prompt must not be empty"
+            << std::endl;
+
         return 1;
     }
 
-    const char *api_key_env = std::getenv("OPENROUTER_API_KEY");
-    const char *base_url_env = std::getenv("OPENROUTER_BASE_URL");
+    const char *api_key_env =
+        std::getenv("OPENROUTER_API_KEY");
 
-    std::string api_key = api_key_env ? api_key_env : "";
+    const char *base_url_env =
+        std::getenv("OPENROUTER_BASE_URL");
+
+    std::string api_key =
+        api_key_env ? api_key_env : "";
+
     std::string base_url =
         base_url_env
             ? base_url_env
@@ -35,7 +86,10 @@ int main(int argc, char *argv[])
 
     if (api_key.empty())
     {
-        std::cerr << "OPENROUTER_API_KEY is not set" << std::endl;
+        std::cerr
+            << "OPENROUTER_API_KEY is not set"
+            << std::endl;
+
         return 1;
     }
 
@@ -49,6 +103,8 @@ int main(int argc, char *argv[])
 
     // Tool definitions
     json tools = json::array({
+
+        // READ TOOL
         {
             {"type", "function"},
             {"function",
@@ -71,6 +127,7 @@ int main(int argc, char *argv[])
              }}
         },
 
+        // WRITE TOOL
         {
             {"type", "function"},
             {"function",
@@ -97,7 +154,31 @@ int main(int argc, char *argv[])
                       {"required", json::array({"file_path", "content"})}
                   }}
              }}
+        },
+
+        // BASH TOOL
+        {
+            {"type", "function"},
+            {"function",
+             {
+                 {"name", "Bash"},
+                 {"description", "Execute a shell command"},
+                 {"parameters",
+                  {
+                      {"type", "object"},
+                      {"properties",
+                       {
+                           {"command",
+                            {
+                                {"type", "string"},
+                                {"description", "The command to execute"}
+                            }}
+                       }},
+                      {"required", json::array({"command"})}
+                  }}
+             }}
         }
+
     });
 
     // Agent loop
@@ -118,10 +199,14 @@ int main(int argc, char *argv[])
 
         if (response.status_code != 200)
         {
-            std::cerr << "HTTP error: "
-                      << response.status_code << std::endl;
+            std::cerr
+                << "HTTP error: "
+                << response.status_code
+                << std::endl;
 
-            std::cerr << response.text << std::endl;
+            std::cerr
+                << response.text
+                << std::endl;
 
             return 1;
         }
@@ -130,12 +215,15 @@ int main(int argc, char *argv[])
 
         try
         {
-            result = json::parse(response.text);
+            result =
+                json::parse(response.text);
         }
         catch (const std::exception &e)
         {
-            std::cerr << "Failed to parse JSON response: "
-                      << e.what() << std::endl;
+            std::cerr
+                << "Failed to parse JSON response: "
+                << e.what()
+                << std::endl;
 
             return 1;
         }
@@ -143,14 +231,18 @@ int main(int argc, char *argv[])
         if (!result.contains("choices") ||
             result["choices"].empty())
         {
-            std::cerr << "No choices in response"
-                      << std::endl;
+            std::cerr
+                << "No choices in response"
+                << std::endl;
 
             return 1;
         }
 
-        json choice = result["choices"][0];
-        json message = choice["message"];
+        json choice =
+            result["choices"][0];
+
+        json message =
+            choice["message"];
 
         // Save assistant response
         messages.push_back(message);
@@ -159,21 +251,23 @@ int main(int argc, char *argv[])
             message.contains("tool_calls") &&
             !message["tool_calls"].empty();
 
-        // Stop if no tool calls
+        // Final response
         if (!has_tool_calls)
         {
             if (message.contains("content") &&
                 !message["content"].is_null())
             {
                 std::cout
-                    << message["content"].get<std::string>();
+                    << message["content"]
+                           .get<std::string>();
             }
 
             break;
         }
 
-        // Execute each tool call
-        for (const auto &tool_call : message["tool_calls"])
+        // Execute tool calls
+        for (const auto &tool_call :
+             message["tool_calls"])
         {
             std::string function_name =
                 tool_call["function"]["name"]
@@ -190,7 +284,8 @@ int main(int argc, char *argv[])
             }
             catch (const std::exception &e)
             {
-                function_args = json::object();
+                function_args =
+                    json::object();
             }
 
             std::string tool_result;
@@ -254,6 +349,7 @@ int main(int argc, char *argv[])
                     else
                     {
                         f << content;
+
                         f.close();
 
                         tool_result =
@@ -262,12 +358,39 @@ int main(int argc, char *argv[])
                 }
             }
 
-            else
+            // BASH TOOL
+            else if (function_name == "Bash")
             {
-                tool_result = "Unknown tool";
+                if (!function_args.contains("command"))
+                {
+                    tool_result =
+                        "Error: Missing command";
+                }
+                else
+                {
+                    std::string command =
+                        function_args["command"]
+                            .get<std::string>();
+
+                    tool_result =
+                        run_command(command);
+
+                    // Empty successful output
+                    if (tool_result.empty())
+                    {
+                        tool_result =
+                            "Command executed successfully";
+                    }
+                }
             }
 
-            // Add tool result to conversation
+            else
+            {
+                tool_result =
+                    "Unknown tool";
+            }
+
+            // Add tool result back into conversation
             messages.push_back({
                 {"role", "tool"},
                 {"tool_call_id", tool_call["id"]},
