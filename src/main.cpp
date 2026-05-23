@@ -28,9 +28,10 @@ int main(int argc, char *argv[])
     const char *base_url_env = std::getenv("OPENROUTER_BASE_URL");
 
     std::string api_key = api_key_env ? api_key_env : "";
-    std::string base_url = base_url_env
-                               ? base_url_env
-                               : "https://openrouter.ai/api/v1";
+    std::string base_url =
+        base_url_env
+            ? base_url_env
+            : "https://openrouter.ai/api/v1";
 
     if (api_key.empty())
     {
@@ -41,28 +42,72 @@ int main(int argc, char *argv[])
     // Conversation history
     json messages = json::array();
 
-    messages.push_back({{"role", "user"},
-                        {"content", prompt}});
+    messages.push_back({
+        {"role", "user"},
+        {"content", prompt}
+    });
 
-    // Tool definition
-    json tools = json::array({{{"type", "function"},
-                               {"function",
-                                {{"name", "Read"},
-                                 {"description", "Read and return the contents of a file"},
-                                 {"parameters",
-                                  {{"type", "object"},
-                                   {"properties",
-                                    {{"file_path",
-                                      {{"type", "string"},
-                                       {"description", "Path to file"}}}}},
-                                   {"required", json::array({"file_path"})}}}}}}});
+    // Tool definitions
+    json tools = json::array({
+        {
+            {"type", "function"},
+            {"function",
+             {
+                 {"name", "Read"},
+                 {"description", "Read and return the contents of a file"},
+                 {"parameters",
+                  {
+                      {"type", "object"},
+                      {"properties",
+                       {
+                           {"file_path",
+                            {
+                                {"type", "string"},
+                                {"description", "The path to the file to read"}
+                            }}
+                       }},
+                      {"required", json::array({"file_path"})}
+                  }}
+             }}
+        },
 
+        {
+            {"type", "function"},
+            {"function",
+             {
+                 {"name", "Write"},
+                 {"description", "Write content to a file"},
+                 {"parameters",
+                  {
+                      {"type", "object"},
+                      {"properties",
+                       {
+                           {"file_path",
+                            {
+                                {"type", "string"},
+                                {"description", "The path of the file to write to"}
+                            }},
+
+                           {"content",
+                            {
+                                {"type", "string"},
+                                {"description", "The content to write to the file"}
+                            }}
+                       }},
+                      {"required", json::array({"file_path", "content"})}
+                  }}
+             }}
+        }
+    });
+
+    // Agent loop
     while (true)
     {
         json request_body = {
             {"model", "anthropic/claude-haiku-4.5"},
             {"messages", messages},
-            {"tools", tools}};
+            {"tools", tools}
+        };
 
         cpr::Response response = cpr::Post(
             cpr::Url{base_url + "/chat/completions"},
@@ -81,12 +126,26 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        json result = json::parse(response.text);
+        json result;
+
+        try
+        {
+            result = json::parse(response.text);
+        }
+        catch (const std::exception &e)
+        {
+            std::cerr << "Failed to parse JSON response: "
+                      << e.what() << std::endl;
+
+            return 1;
+        }
 
         if (!result.contains("choices") ||
             result["choices"].empty())
         {
-            std::cerr << "No choices in response" << std::endl;
+            std::cerr << "No choices in response"
+                      << std::endl;
+
             return 1;
         }
 
@@ -100,7 +159,7 @@ int main(int argc, char *argv[])
             message.contains("tool_calls") &&
             !message["tool_calls"].empty();
 
-        // Stop condition
+        // Stop if no tool calls
         if (!has_tool_calls)
         {
             if (message.contains("content") &&
@@ -120,42 +179,100 @@ int main(int argc, char *argv[])
                 tool_call["function"]["name"]
                     .get<std::string>();
 
-            json function_args =
-                json::parse(
-                    tool_call["function"]["arguments"]
-                        .get<std::string>());
+            json function_args;
+
+            try
+            {
+                function_args =
+                    json::parse(
+                        tool_call["function"]["arguments"]
+                            .get<std::string>());
+            }
+            catch (const std::exception &e)
+            {
+                function_args = json::object();
+            }
 
             std::string tool_result;
 
+            // READ TOOL
             if (function_name == "Read")
             {
-                std::string path =
-                    function_args["file_path"]
-                        .get<std::string>();
-
-                std::ifstream f(path);
-
-                if (!f)
+                if (!function_args.contains("file_path"))
                 {
                     tool_result =
-                        "Error: Could not open file";
+                        "Error: Missing file_path";
                 }
                 else
                 {
-                    tool_result = std::string(
-                        std::istreambuf_iterator<char>(f),
-                        std::istreambuf_iterator<char>());
+                    std::string path =
+                        function_args["file_path"]
+                            .get<std::string>();
+
+                    std::ifstream f(path);
+
+                    if (!f)
+                    {
+                        tool_result =
+                            "Error: Could not open file";
+                    }
+                    else
+                    {
+                        tool_result = std::string(
+                            std::istreambuf_iterator<char>(f),
+                            std::istreambuf_iterator<char>());
+                    }
                 }
             }
+
+            // WRITE TOOL
+            else if (function_name == "Write")
+            {
+                if (!function_args.contains("file_path") ||
+                    !function_args.contains("content"))
+                {
+                    tool_result =
+                        "Error: Missing arguments";
+                }
+                else
+                {
+                    std::string path =
+                        function_args["file_path"]
+                            .get<std::string>();
+
+                    std::string content =
+                        function_args["content"]
+                            .get<std::string>();
+
+                    std::ofstream f(path);
+
+                    if (!f)
+                    {
+                        tool_result =
+                            "Error: Could not write file";
+                    }
+                    else
+                    {
+                        f << content;
+                        f.close();
+
+                        tool_result =
+                            "File written successfully";
+                    }
+                }
+            }
+
             else
             {
                 tool_result = "Unknown tool";
             }
 
             // Add tool result to conversation
-            messages.push_back({{"role", "tool"},
-                                {"tool_call_id", tool_call["id"]},
-                                {"content", tool_result}});
+            messages.push_back({
+                {"role", "tool"},
+                {"tool_call_id", tool_call["id"]},
+                {"content", tool_result}
+            });
         }
     }
 
