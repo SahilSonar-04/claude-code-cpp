@@ -1,34 +1,139 @@
-[![progress-banner](https://backend.codecrafters.io/progress/claude-code/80184361-a02b-4132-a3d6-00d389c76ec4)](https://app.codecrafters.io/users/codecrafters-bot?r=2qF)
+# 🤖 claude-code
 
-This is a starting point for C++ solutions to the
-["Build Your own Claude Code" Challenge](https://codecrafters.io/challenges/claude-code).
+A fully functional AI coding assistant built from scratch in **C++23** — powered by an LLM backend via OpenRouter.
 
-Claude Code is an AI coding assistant that uses Large Language Models (LLMs) to
-understand code and perform actions through tool calls. In this challenge,
-you'll build your own Claude Code from scratch by implementing an LLM-powered
-coding assistant.
+---
 
-Along the way you'll learn about HTTP RESTful APIs, OpenAI-compatible tool
-calling, agent loop, and how to integrate multiple tools into an AI assistant.
+## Overview
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+`claude-code` is a terminal-based agentic coding assistant that understands natural language prompts and autonomously reads, writes, and executes code on your machine. It implements a real **agent loop** — the model reasons, calls tools, observes results, and loops until the task is complete.
 
-# Passing the first stage
+No frameworks. No SDKs. Pure C++.
 
-The entry point for your `claude-code` implementation is in `src/main.cpp`.
-Study and uncomment the relevant code, and submit to pass the first stage:
+---
+
+## Features
+
+- **Agent loop** — multi-turn conversation with tool call → result → reasoning cycles
+- **Tool calling** — OpenAI-compatible function calling via OpenRouter
+- **`Read`** — reads any file from disk and feeds it to the model
+- **`Write`** — writes or overwrites files with model-generated content
+- **`Bash`** — executes shell commands and captures stdout + stderr
+- **Conversation history** — full message history passed on every turn for context continuity
+- **Error handling** — graceful HTTP/JSON failure recovery with descriptive output
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Language | C++23 |
+| HTTP Client | [cpr](https://github.com/libcpr/cpr) |
+| JSON | [nlohmann/json](https://github.com/nlohmann/json) |
+| LLM Backend | OpenRouter API (OpenAI-compatible) |
+| Model | `anthropic/claude-haiku-4.5` |
+| Build System | CMake + vcpkg |
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- CMake ≥ 3.13
+- [vcpkg](https://github.com/microsoft/vcpkg) installed and `VCPKG_ROOT` set
+- An [OpenRouter](https://openrouter.ai/) API key
+
+### Build
 
 ```sh
-codecrafters submit
+cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake
+cmake --build ./build
 ```
 
-# Stage 2 & beyond
+Or just use the provided script:
 
-Note: This section is for stages 2 and beyond.
+```sh
+./your_program.sh -p "your prompt here"
+```
 
-1. Ensure you have `cmake` installed locally.
-2. Run `./your_program.sh` to run your program, which is implemented in
-   `src/main.cpp`.
-3. Run `codecrafters submit` to submit your solution to CodeCrafters. Test
-   output will be streamed to your terminal.
+### Environment Variables
+
+```sh
+export OPENROUTER_API_KEY=your_api_key_here
+export OPENROUTER_BASE_URL=https://openrouter.ai/api/v1  # optional, this is the default
+```
+
+### Usage
+
+```sh
+./build/claude-code -p "Read main.cpp and explain what it does"
+./build/claude-code -p "Write a fizzbuzz program in Python and run it"
+./build/claude-code -p "Find all TODO comments in the src/ directory"
+```
+
+---
+
+## How It Works
+
+```
+User Prompt
+    │
+    ▼
+┌─────────────────────────────┐
+│         Agent Loop          │
+│                             │
+│  1. Send messages + tools   │
+│     to LLM via OpenRouter   │
+│                             │
+│  2. Receive response        │
+│     ┌─────────────────┐     │
+│     │ Has tool calls? │     │
+│     └────────┬────────┘     │
+│           yes│    no → print│
+│              ▼    & exit    │
+│  3. Execute tools:          │
+│     • Read  → ifstream      │
+│     • Write → ofstream      │
+│     • Bash  → popen()       │
+│                             │
+│  4. Append tool results     │
+│     to conversation         │
+│                             │
+│  5. Loop back to step 1     │
+└─────────────────────────────┘
+```
+
+---
+
+## Project Structure
+
+```
+.
+├── src/
+│   └── main.cpp          # Agent loop, tool execution, API integration
+├── CMakeLists.txt        # Build configuration
+├── vcpkg.json            # Dependencies (cpr, nlohmann-json)
+├── vcpkg-configuration.json
+└── your_program.sh       # Local build + run script
+```
+
+---
+
+## Status
+
+> 🚧 **Work in progress** — actively being developed.
+
+Planned additions:
+- [ ] `ListFiles` tool for directory traversal
+- [ ] `Search` tool for grep-style codebase search
+- [ ] Streaming output support
+- [ ] Configurable model selection via CLI flag
+- [ ] Token usage tracking
+
+---
+
+## License
+
+MIT
